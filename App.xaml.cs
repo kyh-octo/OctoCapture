@@ -19,6 +19,7 @@ namespace OctoCapture
         private CaptureController _controller = null!;
         private RecordingCoordinator _recorder = null!;
         private HotkeyManager _hotkeys = null!;
+        private PrintScreenHook? _printScreen;
         private TrayIconService _tray = null!;
         private MainWindow _mainWindow = null!;
 
@@ -112,6 +113,14 @@ namespace OctoCapture
             Reg(_settings.HotkeyPauseRecord, "녹화 일시정지/재개", _recorder.TogglePause);
             Reg(_settings.HotkeyShowMain, "메인 창 열기", () => _mainWindow.ShowFromTray());
 
+            _printScreen?.Dispose();
+            _printScreen = null;
+            if (_settings.ReplacePrintScreen)
+            {
+                _printScreen = new PrintScreenHook(Dispatcher, _controller.CaptureRegion);
+                if (!_printScreen.IsActive) failed.Add("PrtSc 대체");
+            }
+
             if (failed.Count > 0)
                 _tray.ShowBalloon("단축키 등록 실패",
                     $"다른 프로그램이 사용 중입니다: {string.Join(", ", failed)}");
@@ -121,6 +130,7 @@ namespace OctoCapture
         {
             _showWait?.Unregister(null);
             _hotkeys?.Dispose();
+            _printScreen?.Dispose();
             _tray?.Dispose();
             RecordingCoordinator.CleanTempFiles();
             _showEvent?.Dispose();

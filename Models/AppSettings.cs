@@ -18,6 +18,9 @@ namespace OctoCapture.Models
         public string HotkeyPauseRecord { get; set; } = "Ctrl+Shift+P";     // 녹화 일시정지/재개
         public string HotkeyShowMain { get; set; } = "Ctrl+Shift+O";        // 메인 창 열기
 
+        /// <summary>PrtSc 키로 Windows 캡처 도구 대신 직접 캡쳐 화면을 연다</summary>
+        public bool ReplacePrintScreen { get; set; } = false;
+
         // ---- 일반 ----
         public bool RunAtStartup { get; set; } = false;
         public bool MinimizeToTrayOnClose { get; set; } = true;

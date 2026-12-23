@@ -88,6 +88,8 @@
             </StackPanel>
 
             <TextBlock Style="{StaticResource GroupTitle}" Text="단축키 (클릭 후 원하는 키 조합 입력, Esc: 해제)"/>
+            <CheckBox x:Name="ChkPrintScreen" Content="PrtSc 키로 캡쳐 화면 열기 (Windows 캡처 도구 대체)"
+                      ToolTip="OctoCapture가 실행 중일 때만 적용됩니다. Alt+PrtSc, Win+PrtSc 등은 Windows 기본 동작을 유지합니다."/>
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,3">
                     <TextBlock Style="{StaticResource HotkeyLabel}" Text="직접 캡쳐"/>

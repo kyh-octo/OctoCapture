@@ -20,6 +20,7 @@ namespace OctoCapture.Windows
             ChkStartup.IsChecked = _settings.RunAtStartup;
             ChkTray.IsChecked = _settings.MinimizeToTrayOnClose;
             ChkClipboard.IsChecked = _settings.CopyToClipboardOnCapture;
+            ChkPrintScreen.IsChecked = _settings.ReplacePrintScreen;
             TxtSaveFolder.Text = _settings.SaveFolder;
             SelectCombo(CmbImageFormat, _settings.ImageFormat);
             SelectCombo(CmbVideoFormat, _settings.VideoFormat);
@@ -107,6 +108,7 @@ namespace OctoCapture.Windows
             _settings.RunAtStartup = ChkStartup.IsChecked == true;
             _settings.MinimizeToTrayOnClose = ChkTray.IsChecked == true;
             _settings.CopyToClipboardOnCapture = ChkClipboard.IsChecked == true;
+            _settings.ReplacePrintScreen = ChkPrintScreen.IsChecked == true;
             _settings.CheckForUpdates = ChkAutoUpdate.IsChecked == true;
             _settings.SaveFolder = TxtSaveFolder.Text.Trim();
             _settings.ImageFormat = ComboValue(CmbImageFormat).ToLowerInvariant();
