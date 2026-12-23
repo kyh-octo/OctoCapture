@@ -46,7 +46,7 @@ namespace OctoCapture.Services
         {
             switch (_state)
             {
-                case State.Idle: BeginRegionSelect(); break;
+                case State.Idle: _restoreMain = null; BeginRegionSelect(); break;
                 case State.Armed: StartRecording(); break;
                 case State.Recording:
                 case State.Paused: StopRecording(); break;
@@ -85,6 +85,9 @@ namespace OctoCapture.Services
         /// <summary>마지막으로 사용한 영역 지정 방식 (영역 변경 시 이 방식으로 다시 시작)</summary>
         private CaptureMode _areaMode = CaptureMode.Region;
 
+        /// <summary>시작 전 메인 창 상태. 취소 시 이 상태로만 되돌린다 (CaptureController.HideMainWindowAsync 참고)</summary>
+        private bool? _restoreMain;
+
         /// <summary>
         /// 영역 지정 시작. restoreRegion이 있으면 [영역 변경] 재지정 흐름이며,
         /// 취소 시 이전 영역/오디오 설정으로 대기 상태를 복원한다.
@@ -95,8 +98,7 @@ namespace OctoCapture.Services
             _state = State.Armed;
             try
             {
-                foreach (Window w in Application.Current.Windows)
-                    if (w is MainWindow && w.IsVisible) { w.Hide(); await Task.Delay(180); }
+                _restoreMain = await CaptureController.HideMainWindowAsync() ?? _restoreMain;
 
                 // 영역 지정 방식 선택 루프: 직접 지정 / 창 / 단위 / 전체 화면 (모드 바로 전환 가능)
                 // 캡쳐 모드 바의 [화면 녹화]에서 넘어온 경우 같은 프리즈 프레임을 그대로 사용
@@ -113,6 +115,7 @@ namespace OctoCapture.Services
                         if (selector.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Capture) { HandOffToCapture(frozen); return; }
+                            if (next == CaptureMode.List) { ExitToList(); return; }
                             mode = next; continue;
                         }
                         if (selector.SelectedRect is RECT r) { picked = r; break; }
@@ -131,6 +134,7 @@ namespace OctoCapture.Services
                         if (picker.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Capture) { HandOffToCapture(frozen); return; }
+                            if (next == CaptureMode.List) { ExitToList(); return; }
                             mode = next; continue;
                         }
                         if (picker.Selected != null) { picked = picker.Selected.Bounds; break; }
@@ -145,7 +149,7 @@ namespace OctoCapture.Services
                     }
                     _state = State.Idle;
                     _startThumbnail = null;
-                    CaptureController.ShowMainWindow();
+                    CaptureController.RestoreMainWindow(_restoreMain);
                     return;
                 }
                 _areaMode = mode;
@@ -153,7 +157,7 @@ namespace OctoCapture.Services
                 if (!ArmRegion(picked.Value, frozen, sysAudio, mic))
                 {
                     _state = State.Idle;
-                    CaptureController.ShowMainWindow();
+                    CaptureController.RestoreMainWindow(_restoreMain);
                 }
             }
             catch (Exception ex)
@@ -222,16 +226,25 @@ namespace OctoCapture.Services
             CleanupUi();
             _state = State.Idle;
             _startThumbnail = null;
-            CaptureController.ShowMainWindow(); // 취소 후 메인 창 표시
+            CaptureController.RestoreMainWindow(_restoreMain);
+        }
+
+        /// <summary>모드 바 [목록]: 영역 지정을 취소하고 캡쳐 목록(메인 창)을 띄운다.</summary>
+        private void ExitToList()
+        {
+            _state = State.Idle;
+            _startThumbnail = null;
+            CaptureController.ShowMainWindow();
         }
 
         /// <summary>
         /// 캡쳐 모드 바의 [화면 녹화]에서 호출: 같은 프리즈 프레임으로 녹화 영역 지정을 시작한다.
         /// 녹화 중이면 거부(false). 대기(Armed) 상태였다면 기존 바/테두리를 닫고 새로 지정한다.
         /// </summary>
-        public bool BeginRegionSelectFrom(BitmapSource frozen)
+        public bool BeginRegionSelectFrom(BitmapSource frozen, bool? restoreMain)
         {
             if (_state is State.Recording or State.Stopping) return false;
+            _restoreMain = restoreMain ?? (_state == State.Armed ? _restoreMain : null);
             if (_state == State.Armed) CleanupUi();
             BeginRegionSelect(frozenOverride: frozen);
             return true;
@@ -245,7 +258,8 @@ namespace OctoCapture.Services
         {
             _state = State.Idle;
             _startThumbnail = null;
-            Application.Current.Dispatcher.BeginInvoke(() => _controller.StartInteractiveWithFrozen(frozen));
+            var restore = _restoreMain;
+            Application.Current.Dispatcher.BeginInvoke(() => _controller.StartInteractiveWithFrozen(frozen, restore));
         }
 
         /// <summary>

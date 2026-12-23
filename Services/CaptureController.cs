@@ -8,9 +8,10 @@ namespace OctoCapture.Services
 {
     /// <summary>
     /// 캡쳐 방식. 오버레이의 모드 바에서 전환할 수 있다.
-    /// Record / Capture 는 실제 캡쳐 방식이 아니라 "녹화로 전환" / "캡쳐로 전환" 신호용 가상 모드.
+    /// Record / Capture / List 는 실제 캡쳐 방식이 아니라 "녹화로 전환" / "캡쳐로 전환" /
+    /// "취소하고 목록 보기" 신호용 가상 모드.
     /// </summary>
-    public enum CaptureMode { Region, Window, Unit, Monitor, Full, Scroll, Record, Capture }
+    public enum CaptureMode { Region, Window, Unit, Monitor, Full, Scroll, Record, Capture, List }
 
     /// <summary>
     /// 모든 캡쳐 모드의 진입점. 단축키/트레이/메인 창에서 호출된다.
@@ -29,6 +30,8 @@ namespace OctoCapture.Services
         public event Action<CaptureItem, bool>? ItemCaptured;
 
         private bool _busy;
+        private bool _showMainAfter;          // 캡쳐 완료 또는 [목록] 선택 시 종료 후 메인 창을 띄운다
+        private bool? _restoreMain;           // 시작 전 메인 창 상태 (null=안 보임, true=활성, false=비활성)
         private BitmapSource? _handoffFrozen; // [화면 녹화]로 넘길 프리즈 프레임 (현재 흐름이 끝난 뒤 녹화 시작)
 
         public CaptureController(AppSettings settings)
@@ -61,8 +64,8 @@ namespace OctoCapture.Services
         });
 
         /// <summary>녹화 영역 지정 바의 [화면 캡쳐]에서 넘어온 경우: 같은 프리즈 프레임으로 캡쳐 시작</summary>
-        public void StartInteractiveWithFrozen(BitmapSource frozen) =>
-            _ = RunCaptureAsync(() => InteractiveCaptureAsync(CaptureMode.Region, frozen));
+        public void StartInteractiveWithFrozen(BitmapSource frozen, bool? restoreMain) =>
+            _ = RunCaptureAsync(() => InteractiveCaptureAsync(CaptureMode.Region, frozen), restoreMain);
 
         // ---------- 대화형 캡쳐 루프 ----------
 
@@ -87,6 +90,7 @@ namespace OctoCapture.Services
                         if (win.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Record) { HandOffToRecording(frozen); return; }
+                            if (next == CaptureMode.List) { _showMainAfter = true; return; }
                             mode = next; continue;
                         }
                         var img = win.GetCroppedImage();
@@ -102,6 +106,7 @@ namespace OctoCapture.Services
                         if (win.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Record) { HandOffToRecording(frozen); return; }
+                            if (next == CaptureMode.List) { _showMainAfter = true; return; }
                             mode = next; continue;
                         }
                         var img = win.GetCroppedImage();
@@ -122,6 +127,7 @@ namespace OctoCapture.Services
                         if (win.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Record) { HandOffToRecording(frozen); return; }
+                            if (next == CaptureMode.List) { _showMainAfter = true; return; }
                             mode = next; continue;
                         }
                         var img = win.GetCroppedImage();
@@ -137,6 +143,7 @@ namespace OctoCapture.Services
                         if (win.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Record) { HandOffToRecording(frozen); return; }
+                            if (next == CaptureMode.List) { _showMainAfter = true; return; }
                             mode = next; continue;
                         }
                         var img = win.GetCroppedImage();
@@ -159,6 +166,7 @@ namespace OctoCapture.Services
                         if (win.SwitchRequest is CaptureMode next)
                         {
                             if (next == CaptureMode.Record) { HandOffToRecording(frozen); return; }
+                            if (next == CaptureMode.List) { _showMainAfter = true; return; }
                             mode = next; continue;
                         }
                         if (win.Selected != null)
@@ -167,7 +175,7 @@ namespace OctoCapture.Services
                     }
 
                     default:
-                        // 가상 모드(Record/Capture)가 직접 들어오는 일은 없음
+                        // 가상 모드(Record/Capture/List)가 직접 들어오는 일은 없음
                         mode = CaptureMode.Region;
                         continue;
                 }
@@ -228,23 +236,22 @@ namespace OctoCapture.Services
 
         // ---------- 공통 ----------
 
-        private async Task RunCaptureAsync(Func<Task> action)
+        private async Task RunCaptureAsync(Func<Task> action, bool? restoreMain = null)
         {
             if (_busy) return;
             _busy = true;
             _handoffFrozen = null;
-            bool wasHidden = false;
+            _showMainAfter = false;
+            _restoreMain = restoreMain;
             try
             {
                 // 캡쳐에 우리 창이 찍히지 않도록 잠시 숨김
-                foreach (Window w in Application.Current.Windows)
-                    if (w is MainWindow && w.IsVisible) { w.Hide(); wasHidden = true; }
-                if (wasHidden) await Task.Delay(180);
+                _restoreMain = await HideMainWindowAsync() ?? _restoreMain;
 
                 await action();
             }
             catch (OperationCanceledException) { /* 사용자가 취소 */ }
-            catch (Exception ex) { ShowError(ex); }
+            catch (Exception ex) { _showMainAfter = true; ShowError(ex); }
             finally
             {
                 _busy = false;
@@ -252,20 +259,50 @@ namespace OctoCapture.Services
                 _handoffFrozen = null;
                 if (handoff != null)
                 {
-                    // 호출 스택이 완전히 풀린 뒤 녹화 영역 지정 시작 (거부되면 메인 창 표시)
+                    // 호출 스택이 완전히 풀린 뒤 녹화 영역 지정 시작 (거부되면 취소로 처리)
                     var frozen = handoff;
+                    var restore = _restoreMain;
                     _ = Application.Current.Dispatcher.BeginInvoke(() =>
                     {
-                        if (!(Recording?.BeginRegionSelectFrom(frozen) ?? false))
-                            ShowMainWindow();
+                        if (!(Recording?.BeginRegionSelectFrom(frozen, restore) ?? false))
+                            RestoreMainWindow(restore);
                     });
+                }
+                else if (_showMainAfter)
+                {
+                    ShowMainWindow();
                 }
                 else
                 {
-                    // 캡쳐 완료/취소 후에는 메인 창을 보여준다
-                    ShowMainWindow();
+                    // 취소: 목록을 띄우지 않고 캡쳐 시작 전 상태로만 되돌린다
+                    RestoreMainWindow(_restoreMain);
                 }
             }
+        }
+
+        /// <summary>
+        /// 메인 창이 보이면 숨기고 화면에서 사라질 때까지 기다린다.
+        /// 반환값: null=원래 안 보임(트레이), true=활성 창이었음, false=보였지만 비활성.
+        /// </summary>
+        public static async Task<bool?> HideMainWindowAsync()
+        {
+            if (Application.Current.MainWindow is not MainWindow { IsVisible: true } mw) return null;
+            bool wasActive = mw.IsActive;
+            mw.Hide();
+            await Task.Delay(180);
+            return wasActive;
+        }
+
+        /// <summary>
+        /// 취소 시 메인 창을 시작 전 상태로 되돌린다. 트레이에 있었다면 그대로 두고,
+        /// 다른 창 뒤에 있었거나 최소화 상태였다면 앞으로 가져오지 않는다.
+        /// </summary>
+        public static void RestoreMainWindow(bool? wasActive)
+        {
+            if (wasActive is not bool active || Application.Current.MainWindow is not MainWindow mw) return;
+            mw.ShowActivated = active;
+            mw.Show();
+            mw.ShowActivated = true;
         }
 
         /// <summary>메인 창을 표시/활성화.</summary>
@@ -282,6 +319,7 @@ namespace OctoCapture.Services
             History.Insert(0, item);
             bool copied = copyToClipboard && Settings.CopyToClipboardOnCapture
                           && ClipboardService.CopyImage(image);
+            _showMainAfter = true;
             ItemCaptured?.Invoke(item, copied);
             ScheduleMemoryTrim();
         }

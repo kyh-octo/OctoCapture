@@ -91,6 +91,7 @@
 
                 <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
                     <Button Style="{StaticResource ActBtn}" Content="↩ 실행취소" Click="Undo_Click"/>
+                    <Button Style="{StaticResource ActBtn}" Content="⟲ 초기화" ToolTip="저장하지 않은 편집을 전부 취소" Click="Reset_Click"/>
                     <Rectangle Width="1" Fill="#55555C" Margin="5,2"/>
                     <Button Style="{StaticResource ActBtn}" Content="💾 저장" ToolTip="현재 캡쳐에 덮어쓰기" Click="SaveOverwrite_Click"/>
                     <Button Style="{StaticResource ActBtn}" Content="＋ 새 캡쳐 저장" ToolTip="캡쳐 목록에 새 항목으로 추가" Click="SaveAsNew_Click"/>

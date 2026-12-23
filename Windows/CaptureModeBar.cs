@@ -77,6 +77,9 @@ namespace OctoCapture.Windows
             }
 
             panel.Children.Add(MakeSeparator());
+            var listItem = MakeItem("☰", false, () => onSelect(CaptureMode.List));
+            listItem.ToolTip = "캡쳐를 취소하고 캡쳐 목록 보기";
+            panel.Children.Add(listItem);
             panel.Children.Add(MakeItem("✕ 취소", false, onCancel));
 
             Child = panel;

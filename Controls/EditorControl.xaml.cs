@@ -38,7 +38,14 @@ namespace OctoCapture.Controls
         private Polyline? _penLine;
         private TextBox? _editingText;
 
-        private readonly Stack<EditAction> _undoStack = new();
+        private Stack<EditAction> _undoStack = new();
+
+        /// <summary>
+        /// 저장하지 않은 편집 상태 (항목별). 다른 항목으로 이동해도 편집과 실행취소 기록이 유지된다.
+        /// Base는 자르기로 바뀐 경우에만 보관하고, 아니면 null로 두어 원본을 다시 디코딩한다(메모리 절약).
+        /// </summary>
+        private sealed record EditState(BitmapSource? Base, List<UIElement> Shapes, Stack<EditAction> Undo);
+        private readonly Dictionary<CaptureItem, EditState> _pendingEdits = new();
 
         public EditorControl()
         {
@@ -56,20 +63,50 @@ namespace OctoCapture.Controls
 
         // ---------- 항목 로드/해제 ----------
 
-        /// <summary>캡쳐 항목을 편집기에 로드한다 (기존 편집 내용은 버려짐).</summary>
+        /// <summary>캡쳐 항목을 편집기에 로드한다. 이전 항목의 편집은 보관하고, 이 항목에 보관된 편집이 있으면 복원한다.</summary>
         public void LoadItem(CaptureItem item)
         {
-            var img = item.LoadFullImage();
+            StashCurrentEdits();
+            _pendingEdits.Remove(item, out var saved);
+            var img = saved?.Base ?? item.LoadFullImage();
             if (img == null) { ClearEditor(); return; }
             CurrentItem = item;
             ResetEditState();
             SetBase(img);
+            if (saved != null)
+            {
+                foreach (var s in saved.Shapes) ShapeCanvas.Children.Add(s);
+                _undoStack = saved.Undo;
+            }
             Dispatcher.BeginInvoke(FitToWindow, System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
-        /// <summary>편집기를 비운다 (선택 해제/삭제 시).</summary>
+        /// <summary>현재 항목의 저장하지 않은 편집을 보관한다.</summary>
+        private void StashCurrentEdits()
+        {
+            if (CurrentItem == null) return;
+            CommitTextIfEditing();
+            if (_preview != null) ShapeCanvas.Children.Remove(_preview); // 그리는 중이던 미완성 도형은 제외
+            if (_undoStack.Count == 0) return;
+            _pendingEdits[CurrentItem] = new EditState(
+                _undoStack.Any(a => a is RebaseAction) ? (BitmapSource)BaseImage.Source : null,
+                ShapeCanvas.Children.Cast<UIElement>().ToList(),
+                _undoStack);
+        }
+
+        /// <summary>항목 삭제 시 보관된 편집까지 버린다.</summary>
+        public void DiscardItem(CaptureItem item)
+        {
+            _pendingEdits.Remove(item);
+            if (CurrentItem != item) return;
+            CurrentItem = null; // 보관하지 않고 비운다
+            ClearEditor();
+        }
+
+        /// <summary>편집기를 비운다 (선택 해제/동영상 선택 시). 저장하지 않은 편집은 보관된다.</summary>
         public void ClearEditor()
         {
+            StashCurrentEdits();
             CurrentItem = null;
             ResetEditState();
             BaseImage.Source = null;
@@ -84,13 +121,10 @@ namespace OctoCapture.Controls
             _preview = null;
             _penLine = null;
             ShapeCanvas.Children.Clear();
-            _undoStack.Clear();
+            _undoStack = new Stack<EditAction>(); // 보관된 스택과 분리
         }
 
         public bool HasImage => CurrentItem != null && BaseImage.Source != null;
-
-        /// <summary>저장하지 않은 편집 내용이 있는가</summary>
-        public bool IsDirty => _undoStack.Count > 0 || _editingText != null || _dragging;
 
         /// <summary>텍스트 도구로 입력 중인가 (전역 단축키 라우팅 판단용)</summary>
         public bool IsEditingText => _editingText != null;
@@ -140,6 +174,13 @@ namespace OctoCapture.Controls
         }
 
         private void Undo_Click(object sender, RoutedEventArgs e) => Undo();
+
+        /// <summary>[초기화] - 저장하지 않은 편집을 전부 취소한다.</summary>
+        private void Reset_Click(object sender, RoutedEventArgs e)
+        {
+            CancelTextEdit();
+            while (_undoStack.Count > 0) _undoStack.Pop().Undo(this);
+        }
 
         /// <summary>[저장] - 편집 결과를 현재 캡쳐 항목에 덮어쓴다.</summary>
         private void SaveOverwrite_Click(object sender, RoutedEventArgs e)

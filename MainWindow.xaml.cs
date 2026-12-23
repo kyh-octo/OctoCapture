@@ -16,7 +16,6 @@ namespace OctoCapture
         private readonly CaptureController _controller;
         private readonly RecordingCoordinator _recorder;
         private CaptureItem? _observedItem;          // PropertyChanged 구독 중인 항목
-        private bool _suppressSelectionChanged;      // 선택 되돌리기 중 재진입 방지
         private readonly HashSet<string> _converting = new(); // 진행 중인 변환 (항목ID:형식)
         private int _busyOps;                        // 진행 중인 변환/저장 작업 수
 
@@ -44,8 +43,8 @@ namespace OctoCapture
         {
             Dispatcher.BeginInvoke(() =>
             {
-                // 편집 중인 내용이 있으면 선택을 강제로 옮기지 않는다 (새 항목은 목록 맨 위에 추가됨)
-                if (_controller.History.Count > 0 && !Editor.IsDirty)
+                // 편집 중이던 항목의 내용은 편집기가 보관하므로 새 항목으로 옮겨도 사라지지 않는다
+                if (_controller.History.Count > 0)
                     HistoryList.SelectedIndex = 0;
             });
         }
@@ -86,24 +85,7 @@ namespace OctoCapture
 
         private void HistoryList_SelectionChanged(object s, SelectionChangedEventArgs e)
         {
-            if (_suppressSelectionChanged) return;
-
-            // 저장하지 않은 편집 내용이 있으면 확인 후 이동
-            var editing = Editor.CurrentItem;
-            if (editing != null && editing != Selected && Editor.IsDirty && _controller.History.Contains(editing))
-            {
-                var r = MessageBox.Show(
-                    "저장하지 않은 편집 내용이 있습니다.\n버리고 다른 항목으로 이동할까요?\n\n" +
-                    "(편집 내용을 남기려면 [아니요]를 누른 뒤 [저장] 또는 [새 캡쳐 저장]을 사용하세요)",
-                    "OctoCapture", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                if (r != MessageBoxResult.Yes)
-                {
-                    _suppressSelectionChanged = true;
-                    HistoryList.SelectedItem = editing;
-                    _suppressSelectionChanged = false;
-                    return;
-                }
-            }
+            // 저장하지 않은 편집은 편집기가 항목별로 보관하므로 묻지 않고 이동한다
             UpdatePreview(Selected);
         }
 
@@ -370,7 +352,7 @@ namespace OctoCapture
         {
             var item = Selected;
             if (item == null || _busyOps > 0) return;
-            if (Editor.CurrentItem == item) Editor.ClearEditor();
+            Editor.DiscardItem(item);
             _controller.History.Remove(item);
             item.DeleteTempFiles(); // 클립보드가 참조 중인 파일은 보호됨
             UpdatePreview(Selected);
