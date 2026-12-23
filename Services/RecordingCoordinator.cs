@@ -239,11 +239,11 @@ namespace OctoCapture.Services
 
         /// <summary>
         /// 캡쳐 모드 바의 [화면 녹화]에서 호출: 같은 프리즈 프레임으로 녹화 영역 지정을 시작한다.
-        /// 녹화 중이면 거부(false). 대기(Armed) 상태였다면 기존 바/테두리를 닫고 새로 지정한다.
+        /// 녹화 중(일시정지 포함)이면 거부(false). 대기(Armed) 상태였다면 기존 바/테두리를 닫고 새로 지정한다.
         /// </summary>
         public bool BeginRegionSelectFrom(BitmapSource frozen, bool? restoreMain)
         {
-            if (_state is State.Recording or State.Stopping) return false;
+            if (_state is State.Recording or State.Paused or State.Stopping) return false;
             _restoreMain = restoreMain ?? (_state == State.Armed ? _restoreMain : null);
             if (_state == State.Armed) CleanupUi();
             BeginRegionSelect(frozenOverride: frozen);
